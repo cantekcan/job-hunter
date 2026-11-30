@@ -1,0 +1,29 @@
+name: Probe kariyer.net endpoints (temporary)
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/probe.yml"]
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe public endpoints
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36"
+          probe() {
+            code=$(curl -s -L -m 20 -A "$UA" -H "Accept-Language: tr-TR,tr;q=0.9" -o body -w "%{http_code} %{content_type} %{size_download}" "$1")
+            title=$(grep -o -i '<title>[^<]*' body | head -1)
+            echo "::notice::$code | $1 | $title"
+            sleep 4
+          }
+          echo "IP: $(curl -s -m 10 https://api.ipify.org)"
+          probe https://www.kariyer.net/robots.txt
+          cat body | head -60
+          for sm in $(grep -i '^sitemap:' body | awk '{print $2}' | tr -d '\r' | head -4); do
+            probe "$sm"; head -c 1500 body; echo
+          done
+          probe https://www.kariyer.net/is-ilanlari/yazilim+uzmani
+          probe https://m.kariyer.net/
+          probe https://www.kariyer.net/is-ilanlari/yazilim+uzmani?pst=1
