@@ -27,7 +27,7 @@ from ..cover_letter import detect_language
 from ..dateparse import parse_relative_date
 from ..models import Job
 from ..textutil import fold
-from .base import BaseScraper
+from .base import BaseScraper, is_past_last_page, keep_partial
 
 log = logging.getLogger(__name__)
 
@@ -510,21 +510,27 @@ class KariyerNetScraper(BaseScraper):
         today = self.today or date.today()
         cutoff = today - timedelta(days=self.max_age_days)
         jobs: list[Job] = []
-        for page in range(1, max(max_pages, 1) + 1):
-            url = search_url(query, page)
-            self._warm_up()
-            html = self.get(url).text
-            if self.raw_dir is not None:
-                self.raw_dir.mkdir(parents=True, exist_ok=True)
-                (self.raw_dir / f"{query_slug(query).replace('+', '_')}-p{page}.html").write_text(html, encoding="utf-8")
-            page_jobs = self.parse_html(html, today)
-            log.info("[kariyernet] %r page %d: %d cards", query, page, len(page_jobs))
-            if not page_jobs:
-                break
-            jobs.extend(page_jobs)
-            dated = [j.posted_date for j in page_jobs if j.posted_date]
-            if dated and len(dated) == len(page_jobs) and max(dated) < cutoff:
-                break  # whole page is older than the date window
+        with keep_partial(jobs):
+            for page in range(1, max(max_pages, 1) + 1):
+                url = search_url(query, page)
+                self._warm_up()
+                try:
+                    html = self.get(url).text
+                except requests.HTTPError as exc:
+                    if is_past_last_page(exc, page):
+                        break
+                    raise
+                if self.raw_dir is not None:
+                    self.raw_dir.mkdir(parents=True, exist_ok=True)
+                    (self.raw_dir / f"{query_slug(query).replace('+', '_')}-p{page}.html").write_text(html, encoding="utf-8")
+                page_jobs = self.parse_html(html, today)
+                log.info("[kariyernet] %r page %d: %d cards", query, page, len(page_jobs))
+                if not page_jobs:
+                    break
+                jobs.extend(page_jobs)
+                dated = [j.posted_date for j in page_jobs if j.posted_date]
+                if dated and len(dated) == len(page_jobs) and max(dated) < cutoff:
+                    break  # whole page is older than the date window
         return dedupe(jobs)
 
     def fetch_detail(self, job: Job) -> Job:

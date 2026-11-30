@@ -172,3 +172,18 @@ def test_sample_html_routes_to_matching_scraper(tmp_path, capsys):
     assert M.run(args, cfg, T) == 0
     out = capsys.readouterr().out
     assert out.count("linkedin:") == 2 and "kariyernet:" not in out
+
+
+def test_429_on_later_page_keeps_earlier_cards(monkeypatch):
+    """2026-11-28..30 on GitHub: page 1 gave 10 cards, page 2 got 429 and the run reported 0."""
+    monkeypatch.setattr(L, "PAGE_SIZE", 4)  # the fixture's 4 cards look like a full page
+    page1 = load("linkedin_list.html")
+
+    def route(url):
+        start = parse_qs(urlsplit(url).query).get("start", ["0"])[0]
+        return FakeResponse(200, text=page1) if start == "0" else FakeResponse(429)
+
+    s = scraper([(L.BASE_URL, route)])
+    jobs = s.fetch_all()
+    assert s.blocked
+    assert [j.external_id for j in jobs] == ["4012345678", "4012345679", "4012345680", "4012345681"]
