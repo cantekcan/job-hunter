@@ -22,7 +22,7 @@ from ..dateparse import parse_relative_date
 from ..models import Job
 from ..scorer import extract_json
 from ..textutil import fold
-from .base import BaseScraper, SourceBlocked
+from .base import BaseScraper, SourceBlocked, keep_partial
 from .htmlcards import text_of
 
 log = logging.getLogger(__name__)
@@ -175,15 +175,16 @@ class IndeedScraper(BaseScraper):
     def fetch(self, query: str, max_pages: int = 1) -> list[Job]:
         today = self.today or date.today()
         jobs: list[Job] = []
-        for location in self._locations():
-            for page in range(min(max(max_pages, 1), MAX_PAGES)):
-                resp = self.get_or_block(search_url(query, location, page * 10))
-                self.save_raw(resp.text, f"{query}-{location}-p{page + 1}")
-                page_jobs = self.parse_html(resp.text, today)
-                log.info("[indeed] %r @ %r page %d: %d cards", query, location, page + 1, len(page_jobs))
-                jobs += page_jobs
-                if len(page_jobs) < 10:
-                    break
+        with keep_partial(jobs):
+            for location in self._locations():
+                for page in range(min(max(max_pages, 1), MAX_PAGES)):
+                    resp = self.get_or_block(search_url(query, location, page * 10))
+                    self.save_raw(resp.text, f"{query}-{location}-p{page + 1}")
+                    page_jobs = self.parse_html(resp.text, today)
+                    log.info("[indeed] %r @ %r page %d: %d cards", query, location, page + 1, len(page_jobs))
+                    jobs += page_jobs
+                    if len(page_jobs) < 10:
+                        break
         return _dedupe(jobs)
 
     def fetch_detail(self, job: Job) -> Job:

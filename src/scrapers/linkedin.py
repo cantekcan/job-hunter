@@ -22,7 +22,7 @@ from bs4 import BeautifulSoup, Tag
 from ..cover_letter import detect_language
 from ..dateparse import parse_relative_date
 from ..models import Job
-from .base import BaseScraper, SourceBlocked
+from .base import BaseScraper, SourceBlocked, keep_partial
 from .htmlcards import normalize_url, text_of
 
 log = logging.getLogger(__name__)
@@ -164,20 +164,21 @@ class LinkedInScraper(BaseScraper):
     def fetch(self, query: str, max_pages: int = 1) -> list[Job]:
         today = self.today or date.today()
         jobs: list[Job] = []
-        for location in self._locations():
-            for page in range(max(max_pages, 1)):
-                html = self._get(search_url(query, location, page * PAGE_SIZE))
-                self.save_raw(html, f"{query}-{location}-p{page + 1}")
-                page_jobs = parse_cards(html, today)
-                if not page_jobs and is_authwall(html):
-                    raise SourceBlocked("authwall/login page")
-                for job in page_jobs:
-                    # an explicit f_WT search filter is authoritative over the card text
-                    job.work_model = _work_model(location, "") or job.work_model
-                jobs += page_jobs
-                log.info("[linkedin] %r @ %r page %d: %d cards", query, location, page + 1, len(page_jobs))
-                if len(page_jobs) < PAGE_SIZE:
-                    break
+        with keep_partial(jobs):
+            for location in self._locations():
+                for page in range(max(max_pages, 1)):
+                    html = self._get(search_url(query, location, page * PAGE_SIZE))
+                    self.save_raw(html, f"{query}-{location}-p{page + 1}")
+                    page_jobs = parse_cards(html, today)
+                    if not page_jobs and is_authwall(html):
+                        raise SourceBlocked("authwall/login page")
+                    for job in page_jobs:
+                        # an explicit f_WT search filter is authoritative over the card text
+                        job.work_model = _work_model(location, "") or job.work_model
+                    jobs += page_jobs
+                    log.info("[linkedin] %r @ %r page %d: %d cards", query, location, page + 1, len(page_jobs))
+                    if len(page_jobs) < PAGE_SIZE:
+                        break
         return jobs
 
     def fetch_detail(self, job: Job) -> Job:

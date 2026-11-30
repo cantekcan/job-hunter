@@ -13,13 +13,14 @@ import re
 from datetime import date
 from typing import Optional
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from ..cover_letter import detect_language
 from ..dateparse import parse_relative_date
 from ..models import Job
 from ..textutil import fold
-from .base import BaseScraper
+from .base import BaseScraper, is_past_last_page, keep_partial
 from .htmlcards import by_hint, card_container, normalize_url, page_text, tokens_of
 
 log = logging.getLogger(__name__)
@@ -136,14 +137,22 @@ class SecretcvScraper(BaseScraper):
         """``query`` is a list path such as "istanbul-is-ilanlari"."""
         today = self.today or date.today()
         jobs: list[Job] = []
-        for page in range(1, max(max_pages, 1) + 1):
-            html = self.get(list_url(query, page)).text
-            self.save_raw(html, f"{query}-p{page}")
-            page_jobs = parse_cards(html, today)
-            log.info("[secretcv] %r page %d: %d cards", query, page, len(page_jobs))
-            if not page_jobs:
-                break
-            jobs += page_jobs
+        with keep_partial(jobs):
+            for page in range(1, max(max_pages, 1) + 1):
+                try:
+                    html = self.get(list_url(query, page)).text
+                except requests.HTTPError as exc:
+                    if is_past_last_page(exc, page):
+                        log.info("[secretcv] %r page %d: HTTP %s, no more pages", query, page,
+                                 exc.response.status_code)
+                        break
+                    raise
+                self.save_raw(html, f"{query}-p{page}")
+                page_jobs = parse_cards(html, today)
+                log.info("[secretcv] %r page %d: %d cards", query, page, len(page_jobs))
+                if not page_jobs:
+                    break
+                jobs += page_jobs
         return jobs
 
     def fetch_detail(self, job: Job) -> Job:

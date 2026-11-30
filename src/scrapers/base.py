@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 import time
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Optional
 
 import requests
@@ -34,6 +35,28 @@ DEFAULT_SOURCE_BUDGET_S = 360.0  # per-source wall-clock budget for list pages
 
 class SourceBlocked(RuntimeError):
     """The site refused us (429/999/403, captcha, authwall). The source is skipped for this run."""
+
+
+@contextmanager
+def keep_partial(jobs: list):
+    """Wrap a scraper's page loop: if a later page fails (429, 403, timeout ...), the pages that
+    already came back ride on the exception as ``partial_jobs`` and :meth:`fetch_all` keeps them.
+    (2026-11-28..30: LinkedIn answered page 1 and then 429; the 10 cards it had sent were lost.)"""
+    try:
+        yield
+    except Exception as exc:
+        try:
+            exc.partial_jobs = list(jobs)  # type: ignore[attr-defined]
+        except AttributeError:  # pragma: no cover - exceptions without __dict__
+            pass
+        raise
+
+
+def is_past_last_page(exc: BaseException, page: int) -> bool:
+    """True for a 404/410 on page 2+ : the site has no such page (Secretcv answers ``?sf=2`` with
+    410 Gone), which ends the pagination instead of failing the whole query."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return page > 1 and isinstance(exc, requests.HTTPError) and status in (404, 410)
 
 
 class BaseScraper(ABC):
@@ -120,11 +143,13 @@ class BaseScraper(ABC):
                     self._check_budget()
                     jobs += self.fetch(query, max_pages=max_pages)
                 except SourceBlocked as exc:
+                    jobs += self._partial(exc, query)
                     self.blocked = True
                     log.warning("[%s] blocked (%s); skipping this source for the rest of the run",
                                 self.name, exc)
-                except Exception:  # noqa: BLE001 - one failing query must not stop the run
+                except Exception as exc:  # noqa: BLE001 - one failing query must not stop the run
                     log.exception("[%s] query %r failed", self.name, query)
+                    jobs += self._partial(exc, query)
         finally:
             self._budget_end = None  # detail pages only obey the global deadline
         seen: set[str] = set()
@@ -138,6 +163,12 @@ class BaseScraper(ABC):
             log.warning("[%s] 0 cards from %d requests (last: %s) - empty results, layout change or soft block?",
                         self.name, self._n_requests, self._last_status or "no response")
         return result
+
+    def _partial(self, exc: BaseException, query: str) -> list[Job]:
+        partial = list(getattr(exc, "partial_jobs", None) or [])
+        if partial:
+            log.info("[%s] keeping %d cards fetched for %r before the failure", self.name, len(partial), query)
+        return partial
 
     def get_or_block(self, url: str, block_status: Iterable[int] = (403, 429, 999),
                      **kwargs: Any) -> requests.Response:

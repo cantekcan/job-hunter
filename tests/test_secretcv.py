@@ -70,3 +70,26 @@ def test_fetch_paginates():
     assert len(jobs) == 5
     assert s.session.urls == ["https://www.secretcv.com/is-ilanlari/istanbul-is-ilanlari",
                               "https://www.secretcv.com/is-ilanlari/istanbul-is-ilanlari?sf=2"]
+
+
+class _Session:
+    def __init__(self, routes):
+        self.routes, self.urls, self.headers, self.cookies = routes, [], {}, {}
+
+    def get(self, url, timeout=None, **kw):
+        self.urls.append(url)
+        return self.routes(url)
+
+
+def test_410_on_page_two_ends_paging_and_keeps_page_one():
+    """2026-11: secretcv answers ?sf=2 with 410 Gone; the 22 cards of page 1 used to be dropped."""
+    page1 = load("secretcv_list.html")
+    s = S.SecretcvScraper(session=_Session(lambda u: FakeResponse(410, text="gone") if "sf=" in u
+                                           else FakeResponse(200, text=page1)), sleep=lambda _: None)
+    s.today = T
+    cfg = load_config(root=Path("/nonexistent"), env={})
+    cfg.secretcv_paths, cfg.max_pages = ["istanbul-is-ilanlari"], 3
+    s.configure(cfg)
+    jobs = s.fetch_all()
+    assert len(jobs) == 5 and not s.blocked
+    assert s.session.urls[-1].endswith("?sf=2")
