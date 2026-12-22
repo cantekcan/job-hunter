@@ -93,3 +93,18 @@ def test_telegram_message_says_which_ai_wrote_it():
                                "ai": "groq · qwen/qwen3.5-27b", "ai_letter": "groq · openai/gpt-oss-120b"}, True)
     assert "🤖 Puan: groq · qwen/qwen3.5-27b · Ön yazı: groq · openai/gpt-oss-120b" in msg
     assert "🤖 groq · qwen/qwen3.5-27b" in format_message(job, {"score": 60, "ai": "groq · qwen/qwen3.5-27b"}, False)
+
+
+def test_dead_model_is_dropped_for_strong_calls_too(monkeypatch):
+    """2026-12-22: qwen/qwen3.5-27b 404'd once for scoring and again for every cover letter."""
+    seen = []
+
+    def post(url, json=None, **kw):
+        seen.append(json["model"])
+        return GONE if json["model"] == "old" else R(200, OK)
+
+    monkeypatch.setattr("requests.post", post)
+    p = GroqProvider("gsk_x", "old,new", "old,new")
+    p.complete("s", "u")
+    p.complete("s", "u", strong=True)
+    assert seen == ["old", "new", "new"] and p.model_strong == "new"
