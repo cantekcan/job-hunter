@@ -107,6 +107,34 @@ def is_relevant(job: Job, cfg: Union[Config, Iterable[str]]) -> bool:
     return hit is not None
 
 
+_COUNTRY_OR_REGION = {"turkiye", "turkey", "tr", "emea", "europe", "avrupa", "worldwide", "global",
+                      "anywhere", "remote", "uzaktan", "european union", "middle east"}
+_ISTANBUL = ("istanbul",)
+_REMOTE_RE = re.compile(r"\b(remote|uzaktan|fully remote|tamamen uzaktan|work from home|evden)\b", re.I)
+
+
+def names_other_city(location: str) -> bool:
+    """True if ``location`` names a place more specific than a country/region and it is not
+    İstanbul: "Ankara, Ankara, Türkiye" -> True; "Türkiye", "Istanbul, Türkiye", "" -> False."""
+    loc = fold(location or "")
+    if not loc.strip() or any(c in loc for c in _ISTANBUL):
+        return False
+    loc = re.sub(r"\((remote|hybrid|hibrit|on-site|onsite|uzaktan|ofiste)\)", " ", loc)
+    parts = [p.strip(" ()") for p in re.split(r"[,/|·]", loc) if p.strip(" ()")]
+    return any(p not in _COUNTRY_OR_REGION for p in parts)
+
+
+def location_ok(job: Job) -> bool:
+    """preferences.md: İstanbul any model; other cities only if fully remote. An ad that names
+    another city is kept only if it is labelled remote or its text mentions remote work;
+    everything else is dropped before an AI call is spent on it."""
+    if not names_other_city(job.location):
+        return True
+    if fold(job.work_model or "") in ("uzaktan", "remote"):
+        return True
+    return bool(_REMOTE_RE.search(f"{job.title}\n{job.location}\n{job.description or ''}"))
+
+
 def fingerprint(title: Optional[str], company: Optional[str]) -> Optional[str]:
     """Site-independent key for an ad: folded company + title, or None if either is missing."""
     t = re.sub(r"[^a-z0-9]+", " ", fold(title or "")).strip()

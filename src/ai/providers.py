@@ -88,6 +88,7 @@ class LLMProvider:
                 text = self._complete_with(model, system, user, json_mode)
             except ModelUnavailable as exc:
                 log.warning("%s: model %s unavailable (%s); trying another model", self.name, model, exc)
+                self._forget(model)
                 if not candidates:
                     wanted = self.models_strong + self.models if strong else self.models + self.models_strong
                     candidates = [m for m in rank_discovered(self.list_models(), wanted) if m not in tried][:5]
@@ -95,6 +96,15 @@ class LLMProvider:
             self._remember(model, strong)
             return text
         raise ProviderError(f"{self.name}: no usable model (tried: {', '.join(tried)})")
+
+    def _forget(self, model: str) -> None:
+        """Drop a model the provider says does not exist from both lists, so the rest of the run
+        stops asking for it (2026-12: every job first got a 404 for qwen/qwen3.5-27b)."""
+        for lst in (self.models, self.models_strong):
+            if model in lst and len(lst) > 1:
+                lst.remove(model)
+        self.model = self.models[0] if self.models else self.model
+        self.model_strong = self.models_strong[0] if self.models_strong else self.model
 
     def _remember(self, model: str, strong: bool) -> None:
         """Put the model that worked first, so later calls in this run go straight to it."""

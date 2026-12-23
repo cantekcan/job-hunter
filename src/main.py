@@ -18,7 +18,7 @@ from .ai.providers import AllProvidersFailed, build_chain
 from .config import Config, load_config
 from .cover_letter import detect_language, generate_cover_letter, save_cover_letter
 from .dateparse import parse_relative_date
-from .filter import JobStore, is_excluded, is_recent, is_relevant
+from .filter import JobStore, is_excluded, is_recent, is_relevant, location_ok
 from .models import Job
 from .notify import TelegramNotifier, format_message, format_summary
 from .redact import install_log_redaction
@@ -269,6 +269,10 @@ def run(args: argparse.Namespace, cfg: Optional[Config] = None, today: Optional[
             todo = [j for j in todo if is_recent(j, today, cfg.max_age_days)]
             if len(todo) < before:
                 log.info("Dropped %d job(s) whose detail page shows an older posting date", before - len(todo))
+        wrong_place = [j for j in todo if not location_ok(j)]
+        for j in wrong_place:
+            log.info("Location rule: dropped %s %r @ %r (not İstanbul, not remote)", j.uid, j.title, j.location)
+        todo = [j for j in todo if location_ok(j)]
 
         cv_text, prefs_text = cfg.read_cv(), _read(cfg.prefs_path)
         for i, job in enumerate(todo):
@@ -282,6 +286,8 @@ def run(args: argparse.Namespace, cfg: Optional[Config] = None, today: Optional[
                 rows.append(ReportRow(job, None))
                 continue
             scored += 1
+            log.info("Scored %d · %s – %s @ %r (%s)", result["score"], job.title, job.company, job.location,
+                     job.work_model or "model?")
             store.set_score(job.uid, result["score"], result)
             row = ReportRow(job, result)
             rows.append(row)

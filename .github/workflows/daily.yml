@@ -142,7 +142,7 @@ jobs:
       AI_PROVIDERS: ${{ vars.AI_PROVIDERS || 'groq' }}
       GROQ_MODEL: ${{ vars.GROQ_MODEL }}
       GROQ_MODEL_STRONG: ${{ vars.GROQ_MODEL_STRONG }}
-      AI_DELAY_S: "3"      # pause between Groq calls (free-tier rate limit)
+      AI_DELAY_S: "25"     # pause between Groq calls: the free tier allows 8000 tokens/min and a call uses ~3-4k
       SAVE_RAW_HTML: "true" # keep list pages in the output artifact for debugging
       MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'normal' }}
       SOURCES: ${{ matrix.target.sources }}

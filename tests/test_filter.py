@@ -148,3 +148,33 @@ def test_secretcv_location_detection():
     assert _looks_like_location("sisli - bursa")
     assert not _looks_like_location("senior developer")
     assert not _looks_like_location("a - " + "b" * 50 + "1")
+
+
+# --- location rule (2026-12-23: on-site Ankara ads came through LinkedIn's "Türkiye + remote" search)
+import pytest as _pytest  # noqa: E402
+
+from src.filter import location_ok, names_other_city  # noqa: E402
+from src.models import Job as _Job  # noqa: E402
+
+
+@_pytest.mark.parametrize("loc,other", [
+    ("Ankara, Ankara, Türkiye", True), ("Izmir, Türkiye", True), ("Türkiye", False), ("EMEA", False),
+    ("Istanbul, Türkiye", False), ("Ataşehir, İstanbul, Türkiye", False), ("", False),
+    ("Türkiye (Remote)", False), ("Kadıköy, İstanbul, Türkiye (Hybrid)", False),
+])
+def test_names_other_city(loc, other):
+    assert names_other_city(loc) is other
+
+
+def _job(loc, work_model="", desc=""):
+    return _Job(source="linkedin", external_id="1", title="Senior .NET Developer", company="X",
+                location=loc, work_model=work_model, description=desc)
+
+
+def test_location_ok():
+    assert location_ok(_job("Istanbul, Türkiye"))
+    assert location_ok(_job("Türkiye"))
+    assert not location_ok(_job("Ankara, Ankara, Türkiye"))
+    assert not location_ok(_job("Ankara, Ankara, Türkiye", "hibrit"))
+    assert location_ok(_job("Ankara, Ankara, Türkiye", "uzaktan"))
+    assert location_ok(_job("Ankara, Türkiye", desc="This is a fully remote position."))
