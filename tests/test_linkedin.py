@@ -187,3 +187,12 @@ def test_429_on_later_page_keeps_earlier_cards(monkeypatch):
     jobs = s.fetch_all()
     assert s.blocked
     assert [j.external_id for j in jobs] == ["4012345678", "4012345679", "4012345680", "4012345681"]
+
+
+def test_remote_search_does_not_label_other_city_cards_remote():
+    """2026-12-23: an on-site Ankara card in the "Türkiye|f_WT=2" results was labelled uzaktan."""
+    html = load("linkedin_list.html").replace("Istanbul, İstanbul, Türkiye", "Ankara, Ankara, Türkiye", 1)
+    s = scraper([(L.BASE_URL, FakeResponse(200, text=html))], linkedin_locations=["Türkiye|f_WT=2"])
+    jobs = {j.external_id: j for j in s.fetch(".NET Developer")}
+    assert jobs["4012345678"].location.startswith("Ankara") and jobs["4012345678"].work_model == ""
+    assert jobs["4012345680"].work_model == "uzaktan"  # "Istanbul, Türkiye" keeps the search's label

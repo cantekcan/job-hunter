@@ -22,6 +22,7 @@ from bs4 import BeautifulSoup, Tag
 from ..cover_letter import detect_language
 from ..dateparse import parse_relative_date
 from ..models import Job
+from ..filter import names_other_city
 from .base import BaseScraper, SourceBlocked, keep_partial
 from .htmlcards import normalize_url, text_of
 
@@ -173,8 +174,12 @@ class LinkedInScraper(BaseScraper):
                     if not page_jobs and is_authwall(html):
                         raise SourceBlocked("authwall/login page")
                     for job in page_jobs:
-                        # an explicit f_WT search filter is authoritative over the card text
-                        job.work_model = _work_model(location, "") or job.work_model
+                        # The f_WT search filter is trusted only when the card does not name a
+                        # city outside İstanbul: LinkedIn mixes on-site Ankara/İzmir ads into
+                        # "Türkiye + remote" results (2026-12-23), and the forced "uzaktan" label
+                        # let them pass the location rule.
+                        if not names_other_city(job.location):
+                            job.work_model = _work_model(location, "") or job.work_model
                     jobs += page_jobs
                     log.info("[linkedin] %r @ %r page %d: %d cards", query, location, page + 1, len(page_jobs))
                     if len(page_jobs) < PAGE_SIZE:
